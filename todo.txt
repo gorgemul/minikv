@@ -1,0 +1,25 @@
+- api
+  - GET
+    - Get a key from a functioning replica, When success return 302 to nginx volume server.
+  - PUT
+    - Put a key with its value. When success return 201.
+  - DELETE
+    - Delete a key in all replicas. When success return 200.
+
+- todo
+  - Build a http server to accpet GET/PUT/DELETE requests
+  - Build stock nginx as volume server to allow meet the basic GET/PUT/DELETE operations
+    - Default to write a 3 volume servers with 2 replicas
+    - Set up tests
+      - Get a non-exist key to return non-success code.
+      - Get a exist key to return success code and put value.
+      - Delete a non-exist key to return non-success code
+      - Delete a exist key return success code, also get nothing from it.
+      - Put a non-exist key, and check at least 2 servers that has this value.
+      - Put a non-exist key, kill one of the replicas
+        - If read, still functioning
+        - If write
+          - Should fail
+          - Read should return nothing too.
+      - Put a exist key should return non-success code
+    - Then build up index with key-value database
