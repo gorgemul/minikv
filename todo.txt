@@ -6,7 +6,7 @@
   - DELETE
     - Delete a key in all replicas. When success return 200.
 
-- todo
+- TODO
   - Build a http server to accpet GET/PUT/DELETE requests
   - Build stock nginx as volume server to allow meet the basic GET/PUT/DELETE operations
     - Default to write a 3 volume servers with 2 replicas
@@ -23,4 +23,6 @@
           - Read should return nothing too.
       - Put a exist key should return non-success code
     - Then build up index with key-value database
+
+- DONE
   - Add telemetry for better debugging
