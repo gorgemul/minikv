@@ -4,21 +4,53 @@ use axum::{
     http::StatusCode,
     routing::get,
 };
+use clap::Parser;
 use tower_http::trace::{DefaultOnResponse, TraceLayer};
 use tracing::{Level, info, info_span};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 use uuid::Uuid;
-const PORT: u16 = 42000;
+
+#[derive(Parser, Debug)]
+#[command(version, about)]
+struct Args {
+    #[arg(short, long, default_value_t = 42000)]
+    port: u16,
+    #[arg(short, long, default_value_t = 2, value_parser = clap::value_parser!(u16).range(1..))]
+    replicas: u16,
+    #[arg(short, long, value_delimiter = ',', required = true)]
+    volumes: Vec<String>,
+}
+
+#[derive(Debug)]
+struct App {
+    args: Args,
+}
+
+impl App {
+    fn new() -> Self {
+        let mut args = Args::parse();
+        args.volumes.retain(|volume| !volume.is_empty());
+        if (args.volumes.len() as u16) < args.replicas {
+            panic!(
+                "The number of Volume server: {} is fewer than the number of replicas: {}",
+                args.volumes.len(),
+                args.replicas
+            );
+        }
+        Self { args }
+    }
+}
 
 #[tokio::main]
 async fn main() {
+    let app = App::new();
     tracing_subscriber::registry()
         .with(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
         .with(tracing_subscriber::fmt::layer())
         .init();
-    let app = Router::new()
+    let router = Router::new()
         .route("/{key}", get(read_key).put(write_key).delete(delete_key))
         .layer(
             TraceLayer::new_for_http().make_span_with(|request: &Request<_>| {
@@ -26,11 +58,11 @@ async fn main() {
                 info_span!("request", %trace_id, method = %request.method(), uri = %request.uri())
             }).on_response(DefaultOnResponse::new().level(Level::INFO)),
         );
-    let listener = tokio::net::TcpListener::bind(format!("127.0.0.1:{PORT}"))
+    let listener = tokio::net::TcpListener::bind(format!("127.0.0.1:{}", app.args.port))
         .await
         .unwrap();
-    info!(port = PORT, "Server listening");
-    axum::serve(listener, app).await.unwrap();
+    info!(port = app.args.port, "Server listening");
+    axum::serve(listener, router).await.unwrap();
 }
 
 async fn read_key(Path(key): Path<String>) -> (StatusCode, String) {
