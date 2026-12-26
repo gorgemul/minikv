@@ -1,9 +1,11 @@
 use axum::{
     Router,
+    body::Bytes,
     extract::{Path, Request, State},
     http::StatusCode,
     routing::get,
 };
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use clap::Parser;
 use std::sync::Arc;
 use tower_http::trace::{DefaultOnResponse, TraceLayer};
@@ -29,6 +31,11 @@ struct AppState {
     volumes: Vec<String>,
 }
 
+struct SortedVolume<'a> {
+    volume: &'a str,
+    score: [u8; blake3::OUT_LEN],
+}
+
 impl AppState {
     fn new() -> Self {
         let mut args = Args::parse();
@@ -45,6 +52,30 @@ impl AppState {
             replicas: args.replicas,
             volumes: args.volumes,
         }
+    }
+    fn key_to_volumes(&self, key: &str) -> Vec<String> {
+        let mut sorted_volumes: Vec<SortedVolume> = vec![];
+        for volume in &self.volumes {
+            let mut hasher = blake3::Hasher::new();
+            hasher.update(key.as_bytes());
+            hasher.update(volume.as_bytes());
+            sorted_volumes.push(SortedVolume {
+                volume,
+                score: hasher.finalize().as_bytes().clone(),
+            });
+        }
+        sorted_volumes.sort_by(|a, b| a.score.cmp(&b.score));
+        sorted_volumes
+            .into_iter()
+            .take(self.replicas as usize)
+            .map(|v| v.volume.to_string())
+            .collect()
+    }
+    fn key_to_path(&self, key: &str) -> String {
+        let hash = blake3::hash(key.as_bytes());
+        let bytes = hash.as_bytes();
+        let base64_key = URL_SAFE_NO_PAD.encode(key);
+        format!("/{:02x}/{:02x}/{}", bytes[0], bytes[1], base64_key)
     }
 }
 
@@ -76,17 +107,26 @@ async fn read_key(
     State(state): State<Arc<AppState>>,
     Path(key): Path<String>,
 ) -> (StatusCode, String) {
-    info!(%key, ?state, "read_key");
+    let volumes = state.key_to_volumes(&key);
+    for v in volumes {
+        let path = state.key_to_path(&key);
+        info!(write_volume = format!("{v}{path}"), "read from");
+    }
     (StatusCode::FOUND, format!("key={key}"))
 }
 
 async fn write_key(
     State(state): State<Arc<AppState>>,
     Path(key): Path<String>,
-    value: String,
+    value: Bytes,
 ) -> (StatusCode, String) {
-    info!(%key, %value, ?state, "write_key");
-    (StatusCode::CREATED, format!("key={key}, value={value}"))
+    let volumes = state.key_to_volumes(&key);
+    info!(value_len = value.len(), "write_key");
+    for v in volumes {
+        let path = state.key_to_path(&key);
+        info!(write_volume = format!("{v}{path}"), "write to");
+    }
+    (StatusCode::CREATED, format!("key={key}"))
 }
 
 async fn delete_key(
