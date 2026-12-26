@@ -1,10 +1,11 @@
 use axum::{
     Router,
-    extract::{Path, Request},
+    extract::{Path, Request, State},
     http::StatusCode,
     routing::get,
 };
 use clap::Parser;
+use std::sync::Arc;
 use tower_http::trace::{DefaultOnResponse, TraceLayer};
 use tracing::{Level, info, info_span};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
@@ -22,11 +23,13 @@ struct Args {
 }
 
 #[derive(Debug)]
-struct App {
-    args: Args,
+struct AppState {
+    port: u16,
+    replicas: u16,
+    volumes: Vec<String>,
 }
 
-impl App {
+impl AppState {
     fn new() -> Self {
         let mut args = Args::parse();
         args.volumes.retain(|volume| !volume.is_empty());
@@ -37,45 +40,59 @@ impl App {
                 args.replicas
             );
         }
-        Self { args }
+        Self {
+            port: args.port,
+            replicas: args.replicas,
+            volumes: args.volumes,
+        }
     }
 }
 
 #[tokio::main]
 async fn main() {
-    let app = App::new();
+    let app_state = Arc::new(AppState::new());
     tracing_subscriber::registry()
         .with(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
         .with(tracing_subscriber::fmt::layer())
         .init();
-    let router = Router::new()
+    let app = Router::new()
         .route("/{key}", get(read_key).put(write_key).delete(delete_key))
         .layer(
             TraceLayer::new_for_http().make_span_with(|request: &Request<_>| {
                 let trace_id = Uuid::new_v4();
                 info_span!("request", %trace_id, method = %request.method(), uri = %request.uri())
             }).on_response(DefaultOnResponse::new().level(Level::INFO)),
-        );
-    let listener = tokio::net::TcpListener::bind(format!("127.0.0.1:{}", app.args.port))
+        ).with_state(app_state.clone());
+    let listener = tokio::net::TcpListener::bind(format!("127.0.0.1:{}", app_state.port))
         .await
         .unwrap();
-    info!(port = app.args.port, "Server listening");
-    axum::serve(listener, router).await.unwrap();
+    info!(port = app_state.port, "Server listening");
+    axum::serve(listener, app).await.unwrap();
 }
 
-async fn read_key(Path(key): Path<String>) -> (StatusCode, String) {
-    info!(%key, "read_key");
+async fn read_key(
+    State(state): State<Arc<AppState>>,
+    Path(key): Path<String>,
+) -> (StatusCode, String) {
+    info!(%key, ?state, "read_key");
     (StatusCode::FOUND, format!("key={key}"))
 }
 
-async fn write_key(Path(key): Path<String>, value: String) -> (StatusCode, String) {
-    info!(%key, %value, "write_key");
+async fn write_key(
+    State(state): State<Arc<AppState>>,
+    Path(key): Path<String>,
+    value: String,
+) -> (StatusCode, String) {
+    info!(%key, %value, ?state, "write_key");
     (StatusCode::CREATED, format!("key={key}, value={value}"))
 }
 
-async fn delete_key(Path(key): Path<String>) -> (StatusCode, String) {
-    info!(%key, "delete_key");
+async fn delete_key(
+    State(state): State<Arc<AppState>>,
+    Path(key): Path<String>,
+) -> (StatusCode, String) {
+    info!(%key, ?state, "delete_key");
     (StatusCode::OK, format!("key={key}"))
 }
