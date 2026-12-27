@@ -1,15 +1,15 @@
+use anyhow::bail;
 use axum::{
     Router,
     body::Bytes,
-    extract::{Path, Request, State},
+    extract::{Path, State},
     http::StatusCode,
     routing::get,
 };
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use clap::Parser;
 use std::sync::Arc;
-use tower_http::trace::{DefaultOnResponse, TraceLayer};
-use tracing::{Level, debug, error, info, info_span};
+use tracing::{info, instrument};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 use uuid::Uuid;
 
@@ -90,23 +90,31 @@ impl AppState {
             format!("http://{volume}{path}")
         }
     }
-    // TODO: more error handling
-    async fn get_volume_server(&self, url: &str) -> reqwest::Result<String> {
-        info!(url, "get_volume_server");
-        let body = self.http_client.get(url).send().await?;
-        debug!(?body, "get_volume_server");
-        Ok(body.text().await?)
+    #[instrument(skip(self), ret, err)]
+    async fn get_volume_server(&self, url: &str) -> anyhow::Result<String> {
+        info!("start");
+        let res = self.http_client.get(url).send().await?;
+        if res.status() != StatusCode::OK {
+            bail!("\"code={}\"", res.status());
+        }
+        Ok(res.text().await?)
     }
-    async fn put_volume_server(&self, url: &str, value: Bytes) -> reqwest::Result<()> {
-        info!(url, "put_volume_server");
-        let body = self.http_client.put(url).body(value).send().await?;
-        debug!(?body, "put_volume_server");
+    #[instrument(skip(self), ret, err)]
+    async fn put_volume_server(&self, url: &str, value: Bytes) -> anyhow::Result<()> {
+        info!("start");
+        let res = self.http_client.put(url).body(value).send().await?;
+        if res.status() != StatusCode::CREATED && res.status() != StatusCode::NO_CONTENT {
+            bail!("\"code={}\"", res.status());
+        }
         Ok(())
     }
-    async fn delete_volume_server(&self, url: &str) -> reqwest::Result<()> {
-        info!(url, "delete_volume_server");
-        let body = self.http_client.delete(url).send().await?;
-        debug!(?body, "delete_volume_server");
+    #[instrument(skip(self), ret, err)]
+    async fn delete_volume_server(&self, url: &str) -> anyhow::Result<()> {
+        info!("start");
+        let res = self.http_client.delete(url).send().await?;
+        if res.status() != StatusCode::NO_CONTENT {
+            bail!("\"code={}\"", res.status());
+        }
         Ok(())
     }
 }
@@ -121,13 +129,11 @@ async fn main() {
         .with(tracing_subscriber::fmt::layer())
         .init();
     let app = Router::new()
-        .route("/{key}", get(handle_get).put(handle_put).delete(handle_delete))
-        .layer(
-            TraceLayer::new_for_http().make_span_with(|request: &Request<_>| {
-                let trace_id = Uuid::new_v4();
-                info_span!("request", %trace_id, method = %request.method(), uri = %request.uri())
-            }).on_response(DefaultOnResponse::new().level(Level::INFO)),
-        ).with_state(app_state.clone());
+        .route(
+            "/{key}",
+            get(handle_get).put(handle_put).delete(handle_delete),
+        )
+        .with_state(app_state.clone());
     let listener = tokio::net::TcpListener::bind(format!("127.0.0.1:{}", app_state.port))
         .await
         .unwrap();
@@ -135,56 +141,62 @@ async fn main() {
     axum::serve(listener, app).await.unwrap();
 }
 
+#[instrument(skip(state), fields(trace_id = %Uuid::new_v4()), ret, err)]
 async fn handle_get(
     State(state): State<Arc<AppState>>,
     Path(key): Path<String>,
-) -> (StatusCode, String) {
+) -> Result<(StatusCode, String), StatusCode> {
+    info!("start");
     let volumes = state.key_to_volumes(&key);
-    for v in volumes {
+    for volume in volumes {
         let path = state.key_to_path(&key);
-        let content = state.get_volume_server(&state.build_url(&v, &path)).await;
-        info!(?content, "handle_get");
+        if let Ok(text) = state
+            .get_volume_server(&state.build_url(&volume, &path))
+            .await
+        {
+            return Ok((StatusCode::OK, text));
+        }
     }
-    (StatusCode::FOUND, format!("key={key}"))
+    Err(StatusCode::BAD_REQUEST)
 }
 
+#[instrument(skip(state), fields(trace_id = %Uuid::new_v4()), ret)]
 async fn handle_put(
     State(state): State<Arc<AppState>>,
     Path(key): Path<String>,
     value: Bytes,
-) -> (StatusCode, String) {
+) -> StatusCode {
+    info!("start");
+    if value.is_empty() {
+        return StatusCode::BAD_REQUEST;
+    }
     let volumes = state.key_to_volumes(&key);
-    info!(value_len = value.len(), "write_key");
     for v in volumes {
         let path = state.key_to_path(&key);
-        if let Err(err) = state
+        if state
             .put_volume_server(&state.build_url(&v, &path), value.clone())
             .await
+            .is_err()
         {
-            error!(?err, "handle put")
+            return StatusCode::INTERNAL_SERVER_ERROR;
         }
-        debug!(
-            content = %String::from_utf8_lossy(&value),
-            "hanlde put"
-        );
     }
-    (StatusCode::CREATED, format!("key={key}"))
+    StatusCode::CREATED
 }
 
-async fn handle_delete(
-    State(state): State<Arc<AppState>>,
-    Path(key): Path<String>,
-) -> (StatusCode, String) {
+#[instrument(skip(state), fields(trace_id = %Uuid::new_v4()), ret)]
+async fn handle_delete(State(state): State<Arc<AppState>>, Path(key): Path<String>) -> StatusCode {
+    info!("start");
     let volumes = state.key_to_volumes(&key);
     for v in volumes {
         let path = state.key_to_path(&key);
-        if let Err(err) = state
+        if state
             .delete_volume_server(&state.build_url(&v, &path))
             .await
+            .is_err()
         {
-            error!(?err, "handle delete")
+            return StatusCode::INTERNAL_SERVER_ERROR;
         }
-        info!(url = format!("{v}{path}"), "handle delete");
     }
-    (StatusCode::OK, format!("key={key}"))
+    StatusCode::OK
 }

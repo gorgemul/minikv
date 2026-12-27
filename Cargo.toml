@@ -6,7 +6,6 @@ edition = "2024"
 [dependencies]
 axum = "0.8.9"
 tokio = { version = "1.55.0", features = ["full"] }
-tower-http = { version = "0.7.1", features = ["trace"] }
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 uuid = { version = "1.29.3", features = ["v4"] }
@@ -14,3 +13,4 @@ clap = { version = "4", features = ["derive"] }
 blake3 = "1.8.9"
 base64 = "0.23.1"
 reqwest = "0.13.5"
+anyhow = "1.0.105"
