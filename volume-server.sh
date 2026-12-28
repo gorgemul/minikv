@@ -1,11 +1,11 @@
-#!/bin/bash
+#!/bin/sh
 
 set -e
 
 export VOLUME=${1:-/tmp/volume1/}
 export PORT=${PORT:-42001}
 
-mkdir -p "$VOLUME"
+mkdir -p "$VOLUME/tmp"
 chmod 777 "$VOLUME"
 
 CONF=$(mktemp)
@@ -52,4 +52,5 @@ http {
 }
 " > $CONF
 echo "Start nginx volume server on port: $PORT"
-nginx -c "$CONF" -p "$VOLUME/tmp"
+# use exec for docker make sure its pid=1
+exec nginx -c "$CONF" -p "$VOLUME/tmp"
