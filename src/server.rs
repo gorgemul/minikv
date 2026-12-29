@@ -7,22 +7,10 @@ use axum::{
     routing::get,
 };
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use clap::Parser;
 use std::sync::Arc;
 use tokio::net::TcpListener;
 use tracing::instrument;
 use uuid::Uuid;
-
-#[derive(Parser, Debug)]
-#[command(version, about)]
-struct Args {
-    #[arg(short, long, default_value_t = 0)]
-    port: u16,
-    #[arg(short, long, default_value_t = 2, value_parser = clap::value_parser!(u16).range(1..))]
-    replicas: u16,
-    #[arg(short, long, value_delimiter = ',', required = true)]
-    volumes: Vec<String>,
-}
 
 #[derive(Debug)]
 pub struct AppState {
@@ -44,22 +32,12 @@ pub struct Server {
 }
 
 impl AppState {
-    fn new() -> anyhow::Result<Self> {
-        let mut args = Args::parse();
-        args.volumes.retain(|volume| !volume.is_empty());
-        if (args.volumes.len() as u16) < args.replicas {
-            bail!(
-                "The number of Volume server: {} is fewer than the number of replicas: {}",
-                args.volumes.len(),
-                args.replicas
-            );
-        }
-        let http_client = reqwest::Client::builder().no_proxy().build()?;
+    fn new(port: u16, replicas: u16, volumes: Vec<String>) -> anyhow::Result<Self> {
         Ok(Self {
-            http_client,
-            port: args.port,
-            replicas: args.replicas,
-            volumes: args.volumes,
+            http_client: reqwest::Client::builder().no_proxy().build()?,
+            port,
+            replicas,
+            volumes,
         })
     }
     fn key_to_volumes(&self, key: &str) -> Vec<String> {
@@ -120,8 +98,8 @@ impl AppState {
 }
 
 impl Server {
-    pub async fn new() -> anyhow::Result<Self> {
-        let app_state = Arc::new(AppState::new()?);
+    pub async fn new(port: u16, replicas: u16, volumes: Vec<String>) -> anyhow::Result<Self> {
+        let app_state = Arc::new(AppState::new(port, replicas, volumes)?);
         let app = Router::new()
             .route(
                 "/{key}",
