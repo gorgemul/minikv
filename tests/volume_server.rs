@@ -1,145 +1,132 @@
 mod common;
+use common::{CLIENT, TestVolumeServer};
 use reqwest::StatusCode;
 
 #[tokio::test]
 async fn get_non_exist_key() {
-    let volume_server = common::VolumeServer::new().await;
-    let response = volume_server
-        .client
-        .get(format!("{}/key", volume_server.url))
+    let vs = TestVolumeServer::new().await;
+    let res = CLIENT
+        .get(format!("{}/key", vs.address))
         .send()
         .await
         .unwrap();
-    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
 async fn get_exist_key() {
-    let volume_server = common::VolumeServer::new().await;
+    let vs = TestVolumeServer::new().await;
     let body = "value";
-    let _ = volume_server
-        .client
-        .put(format!("{}/key", volume_server.url))
+    let _ = CLIENT
+        .put(format!("{}/key", vs.address))
         .body(body)
         .send()
         .await
         .unwrap();
 
-    let response = volume_server
-        .client
-        .get(format!("{}/key", volume_server.url))
+    let res = CLIENT
+        .get(format!("{}/key", vs.address))
         .send()
         .await
         .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(response.text().await.unwrap(), body);
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.text().await.unwrap(), body);
 }
 
 #[tokio::test]
 async fn put_non_exist_key() {
-    let volume_server = common::VolumeServer::new().await;
+    let vs = TestVolumeServer::new().await;
     let body = "value";
-    let put_response = volume_server
-        .client
-        .put(format!("{}/key", volume_server.url))
+    let res = CLIENT
+        .put(format!("{}/key", vs.address))
         .body(body)
         .send()
         .await
         .unwrap();
-    assert_eq!(put_response.status(), StatusCode::CREATED);
-    let get_response = volume_server
-        .client
-        .get(format!("{}/key", volume_server.url))
+    assert_eq!(res.status(), StatusCode::CREATED);
+    let res = CLIENT
+        .get(format!("{}/key", vs.address))
         .send()
         .await
         .unwrap();
-    assert_eq!(get_response.status(), StatusCode::OK);
-    assert_eq!(get_response.text().await.unwrap(), body);
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.text().await.unwrap(), body);
 }
 
 #[tokio::test]
 async fn put_exist_key() {
-    let volume_server = common::VolumeServer::new().await;
+    let vs = TestVolumeServer::new().await;
     let body = "value";
-    let put_response = volume_server
-        .client
-        .put(format!("{}/key", volume_server.url))
+    let res = CLIENT
+        .put(format!("{}/key", vs.address))
         .body(body)
         .send()
         .await
         .unwrap();
-    assert_eq!(put_response.status(), StatusCode::CREATED);
-    let get_response = volume_server
-        .client
-        .get(format!("{}/key", volume_server.url))
+    assert_eq!(res.status(), StatusCode::CREATED);
+    let res = CLIENT
+        .get(format!("{}/key", vs.address))
         .send()
         .await
         .unwrap();
-    assert_eq!(get_response.status(), StatusCode::OK);
-    assert_eq!(get_response.text().await.unwrap(), body);
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.text().await.unwrap(), body);
     let body = "value2";
-    let put_response = volume_server
-        .client
-        .put(format!("{}/key", volume_server.url))
+    let res = CLIENT
+        .put(format!("{}/key", vs.address))
         .body(body)
         .send()
         .await
         .unwrap();
-    assert_eq!(put_response.status(), StatusCode::NO_CONTENT);
-    let get_response = volume_server
-        .client
-        .get(format!("{}/key", volume_server.url))
+    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+    let res = CLIENT
+        .get(format!("{}/key", vs.address))
         .send()
         .await
         .unwrap();
-    assert_eq!(get_response.status(), StatusCode::OK);
-    assert_eq!(get_response.text().await.unwrap(), body);
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.text().await.unwrap(), body);
 }
 
 #[tokio::test]
 async fn delete_non_exist_key() {
-    let volume_server = common::VolumeServer::new().await;
-    let response = volume_server
-        .client
-        .delete(format!("{}/key", volume_server.url))
+    let vs = TestVolumeServer::new().await;
+    let res = CLIENT
+        .delete(format!("{}/key", vs.address))
         .send()
         .await
         .unwrap();
-    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
 async fn delete_exist_key() {
-    let volume_server = common::VolumeServer::new().await;
+    let vs = TestVolumeServer::new().await;
     let body = "value";
-    let put_response = volume_server
-        .client
-        .put(format!("{}/key", volume_server.url))
+    let res = CLIENT
+        .put(format!("{}/key", vs.address))
         .body(body)
         .send()
         .await
         .unwrap();
-    assert_eq!(put_response.status(), StatusCode::CREATED);
-    let get_response = volume_server
-        .client
-        .get(format!("{}/key", volume_server.url))
+    assert_eq!(res.status(), StatusCode::CREATED);
+    let res = CLIENT
+        .get(format!("{}/key", vs.address))
         .send()
         .await
         .unwrap();
-    assert_eq!(get_response.status(), StatusCode::OK);
-    assert_eq!(get_response.text().await.unwrap(), body);
-    let response = volume_server
-        .client
-        .delete(format!("{}/key", volume_server.url))
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.text().await.unwrap(), body);
+    let res = CLIENT
+        .delete(format!("{}/key", vs.address))
         .send()
         .await
         .unwrap();
-    assert_eq!(response.status(), StatusCode::NO_CONTENT);
-    let get_response = volume_server
-        .client
-        .get(format!("{}/key", volume_server.url))
+    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+    let res = CLIENT
+        .get(format!("{}/key", vs.address))
         .send()
         .await
         .unwrap();
-    assert_eq!(get_response.status(), StatusCode::NOT_FOUND);
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
 }

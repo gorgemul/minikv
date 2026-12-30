@@ -1,17 +1,27 @@
+use axum_test::TestResponse;
+use reqwest::StatusCode;
 use std::path::Path;
+use std::sync::LazyLock;
 use testcontainers::{
     ContainerAsync, CopyTargetOptions, GenericImage, ImageExt,
     core::{IntoContainerPort, WaitFor},
     runners::AsyncRunner,
 };
 
-pub struct VolumeServer {
+pub static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
+    reqwest::Client::builder()
+        .no_proxy()
+        .pool_max_idle_per_host(0)
+        .build()
+        .expect("client")
+});
+
+pub struct TestVolumeServer {
     pub container: ContainerAsync<GenericImage>,
-    pub url: String,
-    pub client: reqwest::Client,
+    pub address: String,
 }
 
-impl VolumeServer {
+impl TestVolumeServer {
     pub async fn new() -> Self {
         const PORT: u16 = 42001;
         let container = GenericImage::new("nginx", "alpine")
@@ -35,11 +45,32 @@ impl VolumeServer {
             .expect("container host port");
         Self {
             container,
-            url: format!("http://localhost:{host_port}"),
-            client: reqwest::Client::builder()
-                .no_proxy()
-                .build()
-                .expect("http client"),
+            address: format!("http://localhost:{host_port}"),
         }
     }
+}
+
+pub fn assert_get_success(res: TestResponse, expected_body: &str) {
+    assert_eq!(res.status_code(), StatusCode::OK);
+    assert_eq!(res.text(), expected_body);
+}
+
+pub fn assert_get_fail(res: TestResponse) {
+    assert_ne!(res.status_code(), StatusCode::OK);
+}
+
+pub fn assert_put_success(res: TestResponse) {
+    assert_eq!(res.status_code(), StatusCode::CREATED);
+}
+
+pub fn assert_put_fail(res: TestResponse) {
+    assert_ne!(res.status_code(), StatusCode::CREATED);
+}
+
+pub fn assert_delete_success(res: TestResponse) {
+    assert_eq!(res.status_code(), StatusCode::OK);
+}
+
+pub fn assert_delete_fail(res: TestResponse) {
+    assert_ne!(res.status_code(), StatusCode::OK);
 }

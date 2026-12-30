@@ -15,7 +15,6 @@ use uuid::Uuid;
 #[derive(Debug)]
 pub struct AppState {
     http_client: reqwest::Client,
-    port: u16,
     replicas: u16,
     volumes: Vec<String>,
 }
@@ -32,10 +31,9 @@ pub struct Server {
 }
 
 impl AppState {
-    fn new(port: u16, replicas: u16, volumes: Vec<String>) -> anyhow::Result<Self> {
+    fn new(replicas: u16, volumes: Vec<String>) -> anyhow::Result<Self> {
         Ok(Self {
             http_client: reqwest::Client::builder().no_proxy().build()?,
-            port,
             replicas,
             volumes,
         })
@@ -98,16 +96,18 @@ impl AppState {
 }
 
 impl Server {
-    pub async fn new(port: u16, replicas: u16, volumes: Vec<String>) -> anyhow::Result<Self> {
-        let app_state = Arc::new(AppState::new(port, replicas, volumes)?);
-        let app = Router::new()
+    pub fn router(replicas: u16, volumes: Vec<String>) -> anyhow::Result<Router> {
+        let app_state = Arc::new(AppState::new(replicas, volumes)?);
+        Ok(Router::new()
             .route(
                 "/{key}",
                 get(handle_get).put(handle_put).delete(handle_delete),
             )
-            .with_state(app_state.clone());
-        let listener =
-            tokio::net::TcpListener::bind(format!("127.0.0.1:{}", app_state.port)).await?;
+            .with_state(app_state))
+    }
+    pub async fn new(port: u16, replicas: u16, volumes: Vec<String>) -> anyhow::Result<Self> {
+        let app = Self::router(replicas, volumes)?;
+        let listener = tokio::net::TcpListener::bind(format!("127.0.0.1:{port}")).await?;
         let address = listener.local_addr().unwrap().to_string();
         Ok(Self {
             app,

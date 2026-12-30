@@ -16,4 +16,5 @@ reqwest = "0.13.5"
 anyhow = "1.0.105"
 
 [dev-dependencies]
+axum-test = "21.1.0"
 testcontainers = "0.29.2"

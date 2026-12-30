@@ -1,5 +1,5 @@
-mod server;
 use clap::Parser;
+use minikv::server;
 use tracing_subscriber::{fmt::format::FmtSpan, layer::SubscriberExt, util::SubscriberInitExt};
 
 #[derive(Parser, Debug)]
